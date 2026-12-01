@@ -85,6 +85,21 @@ export const blogs: Array<BlogConfig> = [
 				See <DeclarationLink name="BlogConfig" /> for the rest of the options, like customizing what
 				<code>gro task src/lib/post.task.ts</code> scaffolds.
 			</p>
+			<p>
+				A genfile gives the registry and a read-only handle on the project to
+				<DeclarationLink name="create_blog_gen" />, which <code>gro gen</code> runs:
+			</p>
+			<Code
+				lang="ts"
+				content={`// src/routes/blog.gen.ts
+import {fs} from '@fuzdev/gro/fs.ts';
+import {create_blog_gen} from '@fuzdev/fuz_blog/blog_gen.ts';
+
+import {blogs} from './blogs.ts';
+
+/** @nodocs */
+export const gen = create_blog_gen({project: fs.project.readonly(), blogs});`}
+			/>
 		</TomeSection>
 		<TomeSection>
 			<TomeSectionHeader text="Post directories" />
@@ -149,6 +164,18 @@ ${'<'}script lang="ts">
 	<p>the content</p>
 </BlogPost>`}
 			/>
+			<p>
+				<code>gro gen</code> reads <code>post</code> from the file's text, without running it (see
+				<DeclarationLink name="parse_blog_post_metadata" />). So the
+				<code>&lt;script module&gt;</code> goes before the markup, <code>export const post</code>
+				goes first in it after the imports, and its value is a literal -- strings, numbers,
+				booleans, <code>null</code>, arrays, and objects, with no variables, calls, spreads, or
+				<code>{'${}'}</code> substitutions. Any type on it, by annotation, <code>satisfies</code>,
+				or <code>as</code>, is a name, so import a named type like <code>BlogPostMetadata</code>
+				instead of writing one inline, and end the declaration with <code>;</code>. Anything else
+				fails <code>gro gen</code>, naming the line. A later change to <code>post</code> on the page
+				doesn't reach the feed.
+			</p>
 			<p>
 				<code>BlogPost</code>'s optional <code>meta</code> and <code>comments</code> snippets
 				receive the post's feed entry and its <code>post</code>, so one snippet shared by many posts
@@ -253,8 +280,7 @@ ${'<'}script lang="ts">
 			<TomeSectionHeader text="Create a new post" />
 			<p>
 				Gro runs a project task by its path, so <code>init</code> creates a one-line local task file
-				that re-exports fuz_blog's, and the same for <code>update_post.task.ts</code> and
-				<code>blog.gen.ts</code>:
+				that re-exports fuz_blog's, and the same for <code>update_post.task.ts</code>:
 			</p>
 			<Code
 				lang="ts"

@@ -52,6 +52,8 @@ export interface BlogInitState {
 	routes_dir_exists: boolean;
 	/** The paths from `to_blog_init_paths` that exist. */
 	existing_paths: ReadonlySet<string>;
+	/** Whether there's a genfile at `BLOG_INIT_LIB_GEN_PATH`. */
+	lib_gen_exists: boolean;
 	/** The existing `src/routes/blogs.ts` registry's blogs, validated, or `null` when missing. */
 	blogs: Array<BlogConfig> | null;
 	/** The existing param matchers module, or the one to create, e.g. `src/params.ts`. */
@@ -87,6 +89,11 @@ export interface BlogInitPlan {
 
 export const BLOG_INIT_BLOGS_PATH = 'src/routes/blogs.ts';
 export const BLOG_INIT_ROOT_LAYOUT_PATH = 'src/routes/+layout.svelte';
+/**
+ * Where a project may already have its genfile, which init leaves for the user to move or delete.
+ * Two genfiles that write the same files never pass `gro gen --check`.
+ */
+export const BLOG_INIT_LIB_GEN_PATH = 'src/lib/blog.gen.ts';
 
 export interface BlogInitPaths {
 	blogs: string;
@@ -102,7 +109,8 @@ export interface BlogInitPaths {
  */
 export const to_blog_init_paths = (dirname: string): BlogInitPaths => ({
 	blogs: BLOG_INIT_BLOGS_PATH,
-	gen: 'src/lib/blog.gen.ts',
+	// beside the registry it imports, and outside of `src/lib`, which a library's `dist` ships
+	gen: 'src/routes/blog.gen.ts',
 	post_task: 'src/lib/post.task.ts',
 	update_post_task: 'src/lib/update_post.task.ts',
 	layout: `src/routes/${dirname}/+layout.svelte`,
@@ -194,7 +202,23 @@ export const plan_blog_init = (options: BlogInitOptions, state: BlogInitState): 
 	const blog_registered = !state.blogs || already_registered;
 
 	// the gen file and tasks, run by path so they must be local
-	create_unless_exists(paths.gen, `export {gen} from '@fuzdev/fuz_blog/blog.gen.ts';\n`);
+	const gen_exists = state.existing_paths.has(paths.gen);
+	if (gen_exists || !state.lib_gen_exists) create_unless_exists(paths.gen, GEN_MODULE);
+	if (state.lib_gen_exists) {
+		actions.push({
+			kind: 'suggest',
+			path: BLOG_INIT_LIB_GEN_PATH,
+			...(gen_exists
+				? {
+						message: `delete this genfile if it's fuz_blog's, since ${paths.gen} replaces it, then run \`gro gen\``,
+						snippet: `rm ${BLOG_INIT_LIB_GEN_PATH}`
+					}
+				: {
+						message: `if this genfile is fuz_blog's, move it to ${paths.gen}, with this code, then run init again`,
+						snippet: GEN_MODULE.trimEnd()
+					})
+		});
+	}
 	create_unless_exists(paths.post_task, `export * from '@fuzdev/fuz_blog/post.task.ts';\n`);
 	create_unless_exists(
 		paths.update_post_task,
@@ -323,6 +347,15 @@ export const params = defineParams({blog_post_id: blog_post_id_param});
 // to `.js` even inside template strings, leaves the generated imports alone
 const FEED_MODULE = './feed.ts';
 const BLOGS_MODULE = './blogs.ts';
+
+const GEN_MODULE = `import {fs} from '@fuzdev/gro/fs.ts';
+import {create_blog_gen} from '@fuzdev/fuz_blog/blog_gen.ts';
+
+import {blogs} from '${BLOGS_MODULE}';
+
+/** @nodocs */
+export const gen = create_blog_gen({project: fs.project.readonly(), blogs});
+`;
 
 const BLOG_LAYOUT = `<script lang="ts">
 	import type {Snippet} from 'svelte';

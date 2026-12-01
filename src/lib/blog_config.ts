@@ -33,7 +33,7 @@ export interface BlogConfig {
 
 	/**
 	 * Customizes the post file `gro task src/lib/post.task.ts` scaffolds for this blog.
-	 * Defaults to `scaffold_blog_post`.
+	 * Defaults to `scaffold_blog_post`. Its `post` must be a literal (see `parse_blog_post_metadata`).
 	 */
 	scaffold?: (options: BlogPostScaffoldOptions) => string;
 }
@@ -79,9 +79,9 @@ const BLOG_CONFIG_KEYS: ReadonlySet<string> = new Set(
 );
 
 /**
- * Validates the blogs registry, called by `load_blogs_module` so `gro gen` and the
- * post tasks check it before touching any post file: each config is an object with
- * only `BlogConfig` keys and a function or omitted `scaffold`, each
+ * Validates the blogs registry, called by `create_blog_gen` and `load_blogs_module`
+ * so `gro gen` and the post tasks check it before touching any post file: each config is
+ * an object with only `BlogConfig` keys and a function or omitted `scaffold`, each
  * `dirname` is a well-formed and unique string, each `feed` is a strict `BlogFeedMetadata`
  * (so a leftover `atom`, now derived, fails), and each `home_page_url` has no query
  * or fragment and a pathname (trailing slash ignored) ending with `/<dirname>`,

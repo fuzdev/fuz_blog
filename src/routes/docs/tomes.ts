@@ -12,14 +12,22 @@ export const tomes: Array<Tome> = [
 			'blog.ts',
 			'blog_config.ts',
 			'blog_feed_context.ts',
+			'blog_gen.ts',
 			'blog_post_dir.ts',
 			'blog_post_id.ts',
+			'blog_post_metadata.ts',
 			'blog_post_pathname.ts',
 			'blog_post_redirect.ts',
 			'blog_helpers.ts',
 			'feed.ts'
 		],
-		related_declarations: ['BlogConfig', 'BlogFeed', 'blog_feed_context', 'create_blog_post']
+		related_declarations: [
+			'BlogConfig',
+			'BlogFeed',
+			'blog_feed_context',
+			'create_blog_gen',
+			'create_blog_post'
+		]
 	},
 	{
 		slug: 'api',

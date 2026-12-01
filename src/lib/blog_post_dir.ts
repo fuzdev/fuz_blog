@@ -50,6 +50,20 @@ export const to_blog_post_dirname = (post_dir: BlogPostDir): string =>
 	post_dir.blog_post_id + '-' + post_dir.slug;
 
 /**
+ * A blog's route directory relative to the project root, `src/routes/<dirname>`.
+ * The routes directory is always `src/routes` - a custom SvelteKit `files.routes` is unsupported.
+ * @param dirname - the blog's `dirname`, from its `BlogConfig`
+ */
+export const to_blog_route_path = (dirname: string): string => 'src/routes/' + dirname;
+
+/**
+ * Path to a post's page module, `<id>-<slug>/+page.svelte` in its blog's route directory.
+ * @param blog_path - the blog's route directory, absolute or relative
+ */
+export const to_blog_post_path = (blog_path: string, post_dir: BlogPostDir): string =>
+	blog_path + '/' + to_blog_post_dirname(post_dir) + '/+page.svelte';
+
+/**
  * Validates a blog's post directory names, returning the posts sorted by id.
  * A name starting with a digit claims to be a post and must parse with
  * `parse_blog_post_dirname`; other names (`[post=blog_post_id]`, a consumer's own routes)

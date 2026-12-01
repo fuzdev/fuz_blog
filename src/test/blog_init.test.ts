@@ -37,6 +37,7 @@ const create_state = (overrides?: Partial<BlogInitState>): BlogInitState => ({
 	routes_path: 'src/routes',
 	routes_dir_exists: true,
 	existing_paths: new Set(),
+	lib_gen_exists: false,
 	blogs: null,
 	params_path: 'src/params.ts',
 	params_content: null,
@@ -78,6 +79,19 @@ describe('plan_blog_init', () => {
 		assert(blogs?.kind === 'create');
 		assert.include(blogs.content, "home_page_url: 'https://www.acme.com/blog',");
 		assert.include(blogs.content, "from '@fuzdev/fuz_blog/blog_config.ts'");
+		const gen = plan.actions.find((a) => a.path === 'src/routes/blog.gen.ts');
+		assert(gen?.kind === 'create');
+		assert.equal(
+			gen.content,
+			`import {fs} from '@fuzdev/gro/fs.ts';
+import {create_blog_gen} from '@fuzdev/fuz_blog/blog_gen.ts';
+
+import {blogs} from './blogs.ts';
+
+/** @nodocs */
+export const gen = create_blog_gen({project: fs.project.readonly(), blogs});
+`
+		);
 		const layout = plan.actions.find((a) => a.path === PATHS.layout);
 		assert(layout?.kind === 'create');
 		assert.include(layout.content, "import {feed} from './feed.ts';");
@@ -128,6 +142,42 @@ describe('plan_blog_init', () => {
 			`create ${PATHS.page}`,
 			'create src/routes/+layout.svelte'
 		]);
+	});
+
+	test('suggests moving a genfile in src/lib rather than creating a second', () => {
+		const plan = plan_blog_init(OPTIONS, create_state({ lib_gen_exists: true }));
+		assert.ok(!plan.actions.some((a) => a.path === PATHS.gen));
+		const gen = plan.actions.find((a) => a.path === 'src/lib/blog.gen.ts');
+		assert(gen?.kind === 'suggest');
+		assert.equal(
+			gen.message,
+			"if this genfile is fuz_blog's, move it to src/routes/blog.gen.ts, with this code, then run init again"
+		);
+		const created = plan_blog_init(OPTIONS, create_state()).actions.find(
+			(a) => a.path === PATHS.gen
+		);
+		assert(created?.kind === 'create');
+		assert.equal(gen.snippet + '\n', created.content);
+	});
+
+	test('suggests deleting a genfile in src/lib beside one in src/routes', () => {
+		const plan = plan_blog_init(
+			OPTIONS,
+			create_state({ lib_gen_exists: true, existing_paths: new Set([PATHS.gen]) })
+		);
+		assert.deepEqual(
+			plan.actions.filter((a) => a.path.endsWith('/blog.gen.ts')),
+			[
+				{ kind: 'exists', path: PATHS.gen },
+				{
+					kind: 'suggest',
+					path: 'src/lib/blog.gen.ts',
+					message:
+						"delete this genfile if it's fuz_blog's, since src/routes/blog.gen.ts replaces it, then run `gro gen`",
+					snippet: 'rm src/lib/blog.gen.ts'
+				}
+			]
+		);
 	});
 
 	test('suggests the matcher for an existing params module without it', () => {
@@ -355,6 +405,13 @@ describe('load_blog_init_state and write_blog_init_file', () => {
 		assert.equal(state.root_layout_content, '<slot />\n');
 	});
 
+	test('finds a genfile in src/lib', async () => {
+		assert.ok(!(await load_state()).lib_gen_exists);
+		await mkdir(join(dir, 'src/lib'));
+		await writeFile(join(dir, 'src/lib/blog.gen.ts'), '', 'utf8');
+		assert.ok((await load_state()).lib_gen_exists);
+	});
+
 	test('rejects an invalid existing registry', async () => {
 		await writeFile(
 			join(dir, 'src/routes/blogs.ts'),
@@ -476,7 +533,7 @@ describe('generated import specifiers', () => {
 	// module's own imports change in `dist`
 	const OWN_IMPORT_LINE = /^(?:import .*|export .*|\}) from '\.\.?\/[^']*\.ts';$/;
 
-	for (const path of ['src/lib/blog_init.ts', 'src/lib/blog_helpers.ts']) {
+	for (const path of ['src/lib/blog_init.ts', 'src/lib/blog_gen.ts']) {
 		test(`the dist rewrite changes only the imports of ${path}`, async () => {
 			const source = await readFile(path, 'utf8');
 			const lines = source.split('\n');
@@ -484,6 +541,11 @@ describe('generated import specifiers', () => {
 			assert.equal(rewritten_lines.length, lines.length);
 			const changed = lines.filter((line, i) => line !== rewritten_lines[i]);
 			assert.ok(changed.length > 0);
+			// the module's own imports come first, and a template's can look like them
+			const first_declaration = lines.findIndex((line) =>
+				/^(?:export )?(?:const|interface) /.test(line)
+			);
+			assert.ok(lines.every((line, i) => i < first_declaration || line === rewritten_lines[i]));
 			for (const line of changed) {
 				assert.match(line, OWN_IMPORT_LINE);
 			}
