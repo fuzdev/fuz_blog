@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import { rewrite_relative_ts_imports } from '@fuzdev/gro/dist_rewrite_imports.ts';
+import { fs } from '@fuzdev/gro/fs.ts';
 
 import {
 	parse_blog_init_author,
@@ -18,7 +19,7 @@ import {
 	resolve_params_module_path,
 	to_params_module_create_path,
 	write_blog_init_file
-} from '#lib/blog_helpers.ts';
+} from '#lib/blog_init_helpers.ts';
 import { create_blog_config } from './blog_test_helpers.ts';
 
 const OPTIONS: BlogInitOptions = { dirname: 'blog' };
@@ -38,6 +39,7 @@ const create_state = (overrides?: Partial<BlogInitState>): BlogInitState => ({
 	routes_dir_exists: true,
 	existing_paths: new Set(),
 	lib_gen_exists: false,
+	existing_lib_task_paths: new Set(),
 	blogs: null,
 	params_path: 'src/params.ts',
 	params_content: null,
@@ -92,6 +94,29 @@ import {blogs} from './blogs.ts';
 export const gen = create_blog_gen({project: fs.project.readonly(), blogs});
 `
 		);
+		// the post tasks sit beside the registry, outside of `src/lib`
+		assert.equal(PATHS.post_task, 'src/routes/post.task.ts');
+		assert.equal(PATHS.update_post_task, 'src/routes/update_post.task.ts');
+		const post_task = plan.actions.find((a) => a.path === PATHS.post_task);
+		assert(post_task?.kind === 'create');
+		assert.equal(
+			post_task.content,
+			`import {fs} from '@fuzdev/gro/fs.ts';
+import {create_blog_post_task} from '@fuzdev/fuz_blog/blog_tasks.ts';
+
+import {blogs} from './blogs.ts';
+
+/** @nodocs */
+export const task = create_blog_post_task({project: fs.project, blogs});
+`
+		);
+		const update_post_task = plan.actions.find((a) => a.path === PATHS.update_post_task);
+		assert(update_post_task?.kind === 'create');
+		assert.include(
+			update_post_task.content,
+			'export const task = create_update_blog_post_task({project: fs.project, blogs});'
+		);
+		assert.include(update_post_task.content, "import {blogs} from './blogs.ts';");
 		const layout = plan.actions.find((a) => a.path === PATHS.layout);
 		assert(layout?.kind === 'create');
 		assert.include(layout.content, "import {feed} from './feed.ts';");
@@ -158,6 +183,45 @@ export const gen = create_blog_gen({project: fs.project.readonly(), blogs});
 		);
 		assert(created?.kind === 'create');
 		assert.equal(gen.snippet + '\n', created.content);
+	});
+
+	test('suggests deleting the post tasks in src/lib that src/routes replaces', () => {
+		const plan = plan_blog_init(
+			OPTIONS,
+			create_state({
+				existing_paths: new Set([PATHS.post_task]),
+				existing_lib_task_paths: new Set(['src/lib/post.task.ts', 'src/lib/update_post.task.ts'])
+			})
+		);
+		assert.deepEqual(summarize(plan.actions.filter((a) => a.path.endsWith('post.task.ts'))), [
+			`exists ${PATHS.post_task}`,
+			`create ${PATHS.update_post_task}`,
+			'suggest src/lib/post.task.ts',
+			'suggest src/lib/update_post.task.ts'
+		]);
+		assert.deepEqual(
+			plan.actions.filter((a) => a.kind === 'suggest' && a.path.endsWith('post.task.ts')),
+			[
+				{
+					kind: 'suggest',
+					path: 'src/lib/post.task.ts',
+					message:
+						"if it uses fuz_blog, move any custom scaffold to the blog's `scaffold` in src/routes/blogs.ts, then delete this task file, since src/routes/post.task.ts replaces it",
+					snippet: 'rm src/lib/post.task.ts'
+				},
+				{
+					kind: 'suggest',
+					path: 'src/lib/update_post.task.ts',
+					message:
+						'delete this task file if it uses fuz_blog, since src/routes/update_post.task.ts replaces it',
+					snippet: 'rm src/lib/update_post.task.ts'
+				}
+			]
+		);
+		// none without them
+		assert.ok(
+			!plan_blog_init(OPTIONS, create_state()).actions.some((a) => a.path.startsWith('src/lib/'))
+		);
 	});
 
 	test('suggests deleting a genfile in src/lib beside one in src/routes', () => {
@@ -366,9 +430,9 @@ describe('load_blog_init_state and write_blog_init_file', () => {
 		await rm(dir, { recursive: true, force: true });
 	});
 
-	const load_state = (): Promise<BlogInitState> =>
+	const load_state = async (): Promise<BlogInitState> =>
 		load_blog_init_state({
-			dir,
+			project: await fs.open_dir(dir),
 			dirname: 'blog',
 			package_json: PACKAGE_JSON,
 			routes_path: 'src/routes',
@@ -377,7 +441,7 @@ describe('load_blog_init_state and write_blog_init_file', () => {
 
 	const write_plan = async (actions: Array<BlogInitAction>): Promise<void> => {
 		for (const action of actions) {
-			if (action.kind === 'create') await write_blog_init_file(dir, action);
+			if (action.kind === 'create') await write_blog_init_file(await fs.open_dir(dir), action);
 		}
 	};
 
@@ -403,6 +467,16 @@ describe('load_blog_init_state and write_blog_init_file', () => {
 		assert.equal(state.params_path, 'src/params.js');
 		assert.equal(state.params_content, 'export const params = {};\n');
 		assert.equal(state.root_layout_content, '<slot />\n');
+	});
+
+	test('finds the post tasks in src/lib', async () => {
+		assert.equal((await load_state()).existing_lib_task_paths.size, 0);
+		await mkdir(join(dir, 'src/lib'));
+		await writeFile(join(dir, 'src/lib/update_post.task.ts'), '', 'utf8');
+		assert.deepEqual(
+			[...(await load_state()).existing_lib_task_paths],
+			['src/lib/update_post.task.ts']
+		);
 	});
 
 	test('finds a genfile in src/lib', async () => {
@@ -451,33 +525,36 @@ describe('resolve_params_module_path', () => {
 
 	const EXTENSIONS = ['.js', '.ts'];
 
-	test('returns null without a params module', () => {
-		assert.equal(resolve_params_module_path(dir, 'src/params', EXTENSIONS), null);
-		assert.equal(resolve_params_module_path(dir, 'nope/params', EXTENSIONS), null);
+	const resolve = async (params_path: string): Promise<string | null> =>
+		resolve_params_module_path(await fs.open_dir(dir), params_path, EXTENSIONS);
+
+	test('returns null without a params module', async () => {
+		assert.equal(await resolve('src/params'), null);
+		assert.equal(await resolve('nope/params'), null);
 	});
 
 	test('finds a module beside the extensionless path', async () => {
 		await writeFile(join(dir, 'src/params.ts'), '', 'utf8');
-		assert.equal(resolve_params_module_path(dir, 'src/params', EXTENSIONS), 'src/params.ts');
+		assert.equal(await resolve('src/params'), 'src/params.ts');
 	});
 
 	test('takes a path with its extension as the file itself', async () => {
 		await writeFile(join(dir, 'src/params.ts'), '', 'utf8');
-		assert.equal(resolve_params_module_path(dir, 'src/params.ts', EXTENSIONS), 'src/params.ts');
+		assert.equal(await resolve('src/params.ts'), 'src/params.ts');
 	});
 
 	test("finds a directory's index module", async () => {
 		await mkdir(join(dir, 'src/params'));
 		await writeFile(join(dir, 'src/params/index.ts'), '', 'utf8');
-		assert.equal(resolve_params_module_path(dir, 'src/params', EXTENSIONS), 'src/params/index.ts');
+		assert.equal(await resolve('src/params'), 'src/params/index.ts');
 	});
 
 	test('passes over a directory without an index, like SvelteKit', async () => {
 		await mkdir(join(dir, 'src/params'));
 		await writeFile(join(dir, 'src/params/other.ts'), '', 'utf8');
-		assert.equal(resolve_params_module_path(dir, 'src/params', EXTENSIONS), null);
+		assert.equal(await resolve('src/params'), null);
 		await writeFile(join(dir, 'src/params.js'), '', 'utf8');
-		assert.equal(resolve_params_module_path(dir, 'src/params', EXTENSIONS), 'src/params.js');
+		assert.equal(await resolve('src/params'), 'src/params.js');
 	});
 
 	test('chooses a path to create that resolves afterward', () => {
@@ -496,9 +573,9 @@ describe('resolve_params_module_path', () => {
 	] as const) {
 		test(`creates ${expected} for ${params_path} and finds it on the next run`, async () => {
 			await mkdir(join(dir, 'src/routes'));
-			const load = (): Promise<BlogInitState> =>
+			const load = async (): Promise<BlogInitState> =>
 				load_blog_init_state({
-					dir,
+					project: await fs.open_dir(dir),
 					dirname: 'blog',
 					package_json: PACKAGE_JSON,
 					routes_path: 'src/routes',
@@ -510,10 +587,10 @@ describe('resolve_params_module_path', () => {
 			assert.equal(state.params_content, null);
 			const action = plan_blog_init(OPTIONS, state).actions.find((a) => a.path === expected);
 			assert(action?.kind === 'create');
-			await write_blog_init_file(dir, action);
+			await write_blog_init_file(await fs.open_dir(dir), action);
 			assert.equal(
-				resolve_params_module_path(
-					dir,
+				await resolve_params_module_path(
+					await fs.open_dir(dir),
 					params_path,
 					module_extensions ? [...module_extensions] : EXTENSIONS
 				),

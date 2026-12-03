@@ -9,7 +9,7 @@ import { meta } from '@fuzdev/fuz_schema/meta.ts';
 import { to_error_message } from '@fuzdev/fuz_util/error.ts';
 import { isAbsolute, join, relative } from 'node:path';
 
-import { load_blog_init_state, write_blog_init_file } from './blog_helpers.ts';
+import { load_blog_init_state, write_blog_init_file } from './blog_init_helpers.ts';
 import { plan_blog_init } from './blog_init.ts';
 
 /** @nodocs */
@@ -53,7 +53,8 @@ export const task: Task<Args> = {
 	summary: 'wire fuz_blog into a SvelteKit project, creating only missing files',
 	Args,
 	run: async ({ task_args, log, invoke_task, svelte_config }) => {
-		const dir = process.cwd();
+		const { project } = fs;
+		const dir = project.path;
 
 		const package_json = await package_json_load(
 			create_fs_paths(fs, { cwd: cwd(), home: env.get('HOME') }),
@@ -72,7 +73,7 @@ export const task: Task<Args> = {
 			: join(src_path, 'params');
 
 		const plan = await load_blog_init_state({
-			dir,
+			project,
 			dirname: task_args.dirname,
 			package_json,
 			routes_path,
@@ -91,7 +92,7 @@ export const task: Task<Args> = {
 		// logged as written, so a failed write still reports the files before it
 		for (const action of plan.actions) {
 			if (action.kind === 'create') {
-				await write_blog_init_file(dir, action).catch((err: unknown) => {
+				await write_blog_init_file(project, action).catch((err: unknown) => {
 					throw new TaskError(to_error_message(err));
 				});
 				log.info(`created ${action.path}`);
@@ -108,7 +109,7 @@ export const task: Task<Args> = {
 		if (plan.blog_registered) {
 			await invoke_task('gen');
 			log.info(
-				`fuz_blog is wired up at src/routes/${plan.config.dirname} - create a post with \`gro task src/lib/post.task.ts "Post title"\``
+				`fuz_blog is wired up at src/routes/${plan.config.dirname} - create a post with \`gro task src/routes/post.task.ts "Post title"\``
 			);
 		}
 	}

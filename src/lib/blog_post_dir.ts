@@ -3,7 +3,9 @@ import { BLOG_POST_ID_SOURCE, is_blog_post_id_param, type BlogPostId } from './b
 /**
  * A blog's post directories, `src/routes/<dirname>/<id>-<slug>`: their name grammar,
  * parsing and formatting, validation of a blog's directory listing, lookup by a
- * query, and the next id. Pure, so the build helpers and tests share it.
+ * query, and the next id. Pure but for `list_blog_post_dirs`, which reads only through the
+ * directory handle it's given, and free of gro, node, and Svelte imports, so gen, the post
+ * tasks, and tests share it.
  *
  * @module
  */
@@ -62,6 +64,32 @@ export const to_blog_route_path = (dirname: string): string => 'src/routes/' + d
  */
 export const to_blog_post_path = (blog_path: string, post_dir: BlogPostDir): string =>
 	blog_path + '/' + to_blog_post_dirname(post_dir) + '/+page.svelte';
+
+/**
+ * Lists a blog's post directories through a handle on the project directory, like gro's
+ * `fs.project`: the `<id>-<slug>` subdirectories of `src/routes/<dirname>`, validated and
+ * sorted by `resolve_blog_post_dirs`, or none when the blog directory is missing.
+ * A symlinked subdirectory isn't a post. Doesn't check that each post has a `+page.svelte`.
+ * @param project - the project directory, only read
+ * @param blog_dirname - the blog's `dirname`, from its `BlogConfig`
+ * @throws Error on an invalid post directory name or a duplicate id
+ */
+export const list_blog_post_dirs = async (
+	project: {
+		exists: (path: string) => Promise<boolean>;
+		list: (path: string) => AsyncIterable<{ name: string; kind: string }>;
+	},
+	blog_dirname: string
+): Promise<Array<BlogPostDir>> => {
+	const blog_path = to_blog_route_path(blog_dirname);
+	const names: Array<string> = [];
+	if (await project.exists(blog_path)) {
+		for await (const entry of project.list(blog_path)) {
+			if (entry.kind === 'directory') names.push(entry.name);
+		}
+	}
+	return resolve_blog_post_dirs(names, blog_dirname);
+};
 
 /**
  * Validates a blog's post directory names, returning the posts sorted by id.

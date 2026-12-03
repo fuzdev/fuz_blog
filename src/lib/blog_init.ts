@@ -7,8 +7,8 @@ import { validate_blog_configs, type BlogConfig } from './blog_config.ts';
  * Plans wiring fuz_blog into a SvelteKit project, for `init.task.ts`: from the
  * project's state, the files to create, the existing files to leave alone, and
  * the edits to existing files to suggest. Pure and free of node, gro, and Svelte
- * imports - `load_blog_init_state` reads the state and `write_blog_init_files`
- * writes the planned files.
+ * imports - `load_blog_init_state` in `blog_init_helpers.ts` reads the state and
+ * `write_blog_init_file` writes the planned files.
  *
  * @module
  */
@@ -54,6 +54,8 @@ export interface BlogInitState {
 	existing_paths: ReadonlySet<string>;
 	/** Whether there's a genfile at `BLOG_INIT_LIB_GEN_PATH`. */
 	lib_gen_exists: boolean;
+	/** The paths of `BLOG_INIT_LIB_TASK_PATHS` that exist. */
+	existing_lib_task_paths: ReadonlySet<string>;
 	/** The existing `src/routes/blogs.ts` registry's blogs, validated, or `null` when missing. */
 	blogs: Array<BlogConfig> | null;
 	/** The existing param matchers module, or the one to create, e.g. `src/params.ts`. */
@@ -94,6 +96,15 @@ export const BLOG_INIT_ROOT_LAYOUT_PATH = 'src/routes/+layout.svelte';
  * Two genfiles that write the same files never pass `gro gen --check`.
  */
 export const BLOG_INIT_LIB_GEN_PATH = 'src/lib/blog.gen.ts';
+/**
+ * Where a project may still have its post tasks from when fuz_blog exported them, which
+ * init suggests deleting: the tasks moved to `src/routes`, and fuz_blog no longer exports
+ * what these re-exported.
+ */
+export const BLOG_INIT_LIB_TASK_PATHS: ReadonlyArray<string> = [
+	'src/lib/post.task.ts',
+	'src/lib/update_post.task.ts'
+];
 
 export interface BlogInitPaths {
 	blogs: string;
@@ -109,10 +120,11 @@ export interface BlogInitPaths {
  */
 export const to_blog_init_paths = (dirname: string): BlogInitPaths => ({
 	blogs: BLOG_INIT_BLOGS_PATH,
-	// beside the registry it imports, and outside of `src/lib`, which a library's `dist` ships
+	// these three sit beside the registry they import, and outside of `src/lib`,
+	// which a library's `dist` ships
 	gen: 'src/routes/blog.gen.ts',
-	post_task: 'src/lib/post.task.ts',
-	update_post_task: 'src/lib/update_post.task.ts',
+	post_task: 'src/routes/post.task.ts',
+	update_post_task: 'src/routes/update_post.task.ts',
 	layout: `src/routes/${dirname}/+layout.svelte`,
 	page: `src/routes/${dirname}/+page.svelte`
 });
@@ -219,11 +231,21 @@ export const plan_blog_init = (options: BlogInitOptions, state: BlogInitState): 
 					})
 		});
 	}
-	create_unless_exists(paths.post_task, `export * from '@fuzdev/fuz_blog/post.task.ts';\n`);
-	create_unless_exists(
-		paths.update_post_task,
-		`export * from '@fuzdev/fuz_blog/update_post.task.ts';\n`
-	);
+	create_unless_exists(paths.post_task, POST_TASK_MODULE);
+	create_unless_exists(paths.update_post_task, UPDATE_POST_TASK_MODULE);
+	for (const path of BLOG_INIT_LIB_TASK_PATHS) {
+		if (!state.existing_lib_task_paths.has(path)) continue;
+		const is_update = path.endsWith('/update_post.task.ts');
+		const replacement = is_update ? paths.update_post_task : paths.post_task;
+		actions.push({
+			kind: 'suggest',
+			path,
+			message: is_update
+				? `delete this task file if it uses fuz_blog, since ${replacement} replaces it`
+				: `if it uses fuz_blog, move any custom scaffold to the blog's \`scaffold\` in ${paths.blogs}, then delete this task file, since ${replacement} replaces it`,
+			snippet: `rm ${path}`
+		});
+	}
 
 	// the param matcher for the generated redirect route
 	if (state.params_content === null) {
@@ -355,6 +377,24 @@ import {blogs} from '${BLOGS_MODULE}';
 
 /** @nodocs */
 export const gen = create_blog_gen({project: fs.project.readonly(), blogs});
+`;
+
+const POST_TASK_MODULE = `import {fs} from '@fuzdev/gro/fs.ts';
+import {create_blog_post_task} from '@fuzdev/fuz_blog/blog_tasks.ts';
+
+import {blogs} from '${BLOGS_MODULE}';
+
+/** @nodocs */
+export const task = create_blog_post_task({project: fs.project, blogs});
+`;
+
+const UPDATE_POST_TASK_MODULE = `import {fs} from '@fuzdev/gro/fs.ts';
+import {create_update_blog_post_task} from '@fuzdev/fuz_blog/blog_tasks.ts';
+
+import {blogs} from '${BLOGS_MODULE}';
+
+/** @nodocs */
+export const task = create_update_blog_post_task({project: fs.project, blogs});
 `;
 
 const BLOG_LAYOUT = `<script lang="ts">

@@ -6,7 +6,7 @@ import { create_atom_feed } from './feed.ts';
 import { BlogFeed, BlogPostMetadata, resolve_blog_feed_item, to_blog_feed_url } from './blog.ts';
 import { validate_blog_configs, type BlogConfig } from './blog_config.ts';
 import {
-	resolve_blog_post_dirs,
+	list_blog_post_dirs,
 	to_blog_route_path,
 	to_blog_post_dirname,
 	to_blog_post_path,
@@ -39,7 +39,7 @@ export interface CreateBlogGenOptions {
 	 * `#lib` inside fuz_blog itself.
 	 * @default '@fuzdev/fuz_blog'
 	 */
-	import_path?: string;
+	fuz_blog_import_path?: string;
 }
 
 /**
@@ -68,7 +68,7 @@ export interface BlogGen {
  * ```
  */
 export const create_blog_gen = (options: CreateBlogGenOptions): BlogGen => {
-	const { project, blogs, import_path = '@fuzdev/fuz_blog' } = options;
+	const { project, blogs, fuz_blog_import_path = '@fuzdev/fuz_blog' } = options;
 	return {
 		generate: async ({ origin_path }) => {
 			if (!Array.isArray(blogs) || blogs.length === 0) {
@@ -80,7 +80,7 @@ export const create_blog_gen = (options: CreateBlogGenOptions): BlogGen => {
 			validate_blog_configs(blogs);
 			return create_blog_gen_outputs({
 				dir: project.path,
-				fuz_blog_import_path: import_path,
+				fuz_blog_import_path,
 				origin_path,
 				blogs: await Promise.all(blogs.map((config) => read_blog_gen_input(project, config)))
 			});
@@ -104,13 +104,7 @@ const read_blog_gen_input = async (
 ): Promise<BlogGenInput> => {
 	const { dirname } = config;
 	const blog_path = to_blog_route_path(dirname);
-	const names: Array<string> = [];
-	if (await project.exists(blog_path)) {
-		for await (const entry of project.list(blog_path)) {
-			if (entry.kind === 'directory') names.push(entry.name);
-		}
-	}
-	const post_dirs = resolve_blog_post_dirs(names, dirname);
+	const post_dirs = await list_blog_post_dirs(project, dirname);
 	const posts = await Promise.all(
 		post_dirs.map(async (post_dir) => {
 			const post_name = dirname + '/' + to_blog_post_dirname(post_dir);

@@ -16,8 +16,8 @@ gro test         # run tests with vitest
 gro gen          # regenerate .gen files (feed.xml, feed.ts, redirect route)
 gro build        # build for production
 gro task node_modules/@fuzdev/fuz_blog/dist/init.task.js # in a consumer: wire up a blog
-gro task src/lib/post.task.ts "Title" # scaffold a new blog post
-gro task src/lib/update_post.task.ts  # update date_modified on existing post
+gro task src/routes/post.task.ts "Title" # scaffold a new blog post
+gro task src/routes/update_post.task.ts  # update date_modified on existing post
 ```
 
 ### Task arguments
@@ -25,24 +25,26 @@ gro task src/lib/update_post.task.ts  # update date_modified on existing post
 Both tasks support additional flags:
 
 ```bash
-gro task src/lib/post.task.ts "Title" --date 2024-07-10T16:04:49.688Z  # custom date
-gro task src/lib/post.task.ts "Title" --blog devlog                    # target a specific registered blog
-gro task src/lib/post.task.ts "Title" --slug custom-slug               # override the slug derived from the title
-gro task src/lib/update_post.task.ts 1 --date 2024-07-10T16:04:49.688Z # update specific post
-gro task src/lib/update_post.task.ts 1 --blog devlog                   # update in a specific blog
-gro task src/lib/update_post.task.ts 1-hello-fuz-blog                  # by directory name
-gro task src/lib/update_post.task.ts hello-fuz-blog                    # by slug, if unique
+gro task src/routes/post.task.ts "Title" --date 2024-07-10T16:04:49.688Z  # custom date
+gro task src/routes/post.task.ts "Title" --blog devlog                    # target a specific registered blog
+gro task src/routes/post.task.ts "Title" --slug custom-slug               # override the slug derived from the title
+gro task src/routes/update_post.task.ts 1 --date 2024-07-10T16:04:49.688Z # update specific post
+gro task src/routes/update_post.task.ts 1 --blog devlog                   # update in a specific blog
+gro task src/routes/update_post.task.ts 1-hello-fuz-blog                  # by directory name
+gro task src/routes/update_post.task.ts hello-fuz-blog                    # by slug, if unique
 ```
 
-Arguments use `@fuzdev/fuz_schema` schemas for validation, as do the blog and
-feed schemas. The tasks auto-detect whether they're running in the fuz_blog
-library itself or in a consuming project, adjusting import paths accordingly
-(`load_fuz_blog_import_path()`).
+Arguments use `@fuzdev/fuz_schema` schemas for validation (`BlogPostTaskArgs`,
+`UpdateBlogPostTaskArgs`), as do the blog and feed schemas. The scaffold and the
+generated files import fuz_blog modules from `@fuzdev/fuz_blog`, or from the
+`fuz_blog_import_path` option of `create_blog_post_task` and `create_blog_gen` (`#lib`
+in fuz_blog's own task file and genfile).
 
 Blogs are declared in the consumer's `src/routes/blogs.ts`, which exports
 `blogs: Array<BlogConfig>` — one entry per blog with a route `dirname`, feed
 metadata (`BlogFeedMetadata`), and an optional `scaffold` function customizing what
-`gro task src/lib/post.task.ts` generates for that blog. `--blog` defaults to
+`gro task src/routes/post.task.ts` generates for that blog (the task factory
+takes no scaffold of its own). `--blog` defaults to
 the first registered entry. `validate_blog_configs()` rejects any other config
 key, a non-function `scaffold`, and a non-string `dirname`. The feed's `home_page_url` is the blog's index
 page: its pathname must end with `/<dirname>`, after any deploy base path
@@ -85,14 +87,17 @@ its `post` param with the consumer's own type (e.g.
 
 Wiring in a consumer: `gro task node_modules/@fuzdev/fuz_blog/dist/init.task.js`
 (gro runs a package task by its file path) creates whatever is missing — the
-`blogs.ts` registry, the genfile `src/routes/blog.gen.ts`, the local task files,
+`blogs.ts` registry, the genfile `src/routes/blog.gen.ts`, the local task files
+`src/routes/post.task.ts` and `src/routes/update_post.task.ts`,
 the params module (found like SvelteKit finds `files.params`), the blog's
 `+layout.svelte` and `+page.svelte`, and a root `+layout.svelte` linking the
 feeds — then runs `gro gen`. It never overwrites: for an existing registry
 without the blog (empty included), an existing params module without the
 matcher, and an existing root layout without the feed `<link>`, it prints the
 code to add, and for a genfile at `src/lib/blog.gen.ts`, it suggests moving it,
-or deleting it when there's one in `src/routes` too. The blog's routes import
+or deleting it when there's one in `src/routes` too, and it suggests deleting a
+`src/lib/post.task.ts` or `src/lib/update_post.task.ts` left from when fuz_blog
+exported the tasks (`BLOG_INIT_LIB_TASK_PATHS`). The blog's routes import
 its generated `feed.ts`, so with the entry only suggested they wait for the next
 run. Flags: `--dirname` (default `blog`), `--url` (the site URL, default
 `homepage`, trailing slashes stripped, a warning for a github.com or npmjs.com
@@ -102,8 +107,10 @@ The pure planner is `plan_blog_init` in `blog_init.ts`.
 
 Gro discovers `*.gen.ts` only in the local project and
 runs a project task only by its path, so a consuming project keeps thin local
-files that reuse fuz_blog's logic. The genfile, `src/routes/blog.gen.ts`, gives
-`create_blog_gen` a read-only handle on the project and the registry:
+files that hand fuz_blog a handle on the project and the registry, and the
+genfile and the post tasks reach the filesystem only through the handle a
+project hands them. The genfile,
+`src/routes/blog.gen.ts`, gives `create_blog_gen` a read-only handle:
 
 ```ts
 import {fs} from '@fuzdev/gro/fs.ts';
@@ -115,12 +122,26 @@ import {blogs} from './blogs.ts';
 export const gen = create_blog_gen({project: fs.project.readonly(), blogs});
 ```
 
-It sits beside the registry and outside `src/lib`, which a library ships in its
-`dist`. `src/lib/post.task.ts` can re-export or wrap fuz_blog's task
-(`export * from '@fuzdev/fuz_blog/post.task.ts'`), run as
-`gro task src/lib/post.task.ts`. To scaffold a custom post shape with
-extra flags (e.g. a `--model` field), write a small task that parses its own
-`Args` and calls `create_blog_post` with its own `scaffold` closure.
+The post tasks are constructed the same way, `src/routes/post.task.ts` handing
+`create_blog_post_task` the read-write `fs.project` (and
+`src/routes/update_post.task.ts` likewise with `create_update_blog_post_task`):
+
+```ts
+import {fs} from '@fuzdev/gro/fs.ts';
+import {create_blog_post_task} from '@fuzdev/fuz_blog/blog_tasks.ts';
+
+import {blogs} from './blogs.ts';
+
+/** @nodocs */
+export const task = create_blog_post_task({project: fs.project, blogs});
+```
+
+They sit beside the registry and outside `src/lib`, which a library ships in its
+`dist`. The `project` option is typed as the few `FsDir` ops the task uses, but
+the handle passed is the whole `fs.project`: the type narrows nothing at run
+time. To scaffold a custom post shape with extra flags (e.g. a `--model` field),
+write a small task or script that parses its own `Args` and calls
+`create_blog_post` with its own `scaffold` closure.
 
 ## Key dependencies
 
@@ -156,27 +177,29 @@ src/
 │   ├── blog_config.ts      # BlogConfig, the blogs registry's validation and lookup
 │   ├── blog_feed_context.ts # blog_feed_context (imports fuz_ui, so kept out of `blog.ts`)
 │   ├── blog_gen.ts         # create_blog_gen for a project's genfile, create_blog_gen_outputs
-│   ├── blog_helpers.ts     # node helpers of the tasks: load_blogs_module, collect_blog_post_dirs, create_blog_post
+│   ├── blog_helpers.ts     # posts through a project handle: create_blog_post, update_blog_post, collect_blog_post_dirs
 │   ├── blog_init.ts        # plan_blog_init, the pure planner of init.task.ts
+│   ├── blog_init_helpers.ts # init's reads and writes: load_blog_init_state, load_blogs_registry
 │   ├── blog_post_dir.ts    # `<id>-<slug>` post directory parsing, validation, and lookup
 │   ├── blog_post_id.ts     # BlogPostId, the id grammar, and the blog_post_id param matcher
 │   ├── blog_post_metadata.ts # parse_blog_post_metadata, a post's `post` literal as data
 │   ├── blog_post_pathname.ts # resolve_blog_post_pathname, a post link under the base path
 │   ├── blog_post_redirect.ts # entries + load for the generated redirect route
+│   ├── blog_tasks.ts       # create_blog_post_task, create_update_blog_post_task
 │   ├── feed.ts             # Feed, FeedItem types, create_atom_feed
 │   ├── util.ts             # format_date helper
 │   ├── BlogPost.svelte     # main post wrapper component
 │   ├── BlogPostList.svelte # prop-driven post listing (takes a `feed`)
 │   ├── BlogPostHeader.svelte
 │   ├── FeedItemDate.svelte # date formatting component
-│   ├── init.task.ts        # wires fuz_blog into a consumer project
-│   ├── post.task.ts        # post scaffolding task
-│   └── update_post.task.ts # date_modified update task
+│   └── init.task.ts        # wires fuz_blog into a consumer project
 ├── test/                   # test files (not co-located), shared fixtures in blog_test_helpers.ts
 ├── params.ts               # registers the blog_post_id param matcher
 └── routes/
     ├── blog.gen.ts         # generates feed.xml, feed.ts, redirect route
     ├── blogs.ts            # blogs registry (Array<BlogConfig>)
+    ├── post.task.ts        # post scaffolding task, made by create_blog_post_task
+    ├── update_post.task.ts # date_modified update task, made by create_update_blog_post_task
     ├── blog/
     │   ├── feed.ts         # generated BlogFeed object
     │   ├── +layout.svelte  # sets blog_feed_context for this blog's subtree
@@ -236,7 +259,7 @@ fails `gro gen`.
 `src/routes/blog.gen.ts` runs `create_blog_gen` during `gro gen`:
 
 1. Validates the blogs registry with `validate_blog_configs()` (the post tasks
-   do too, in `load_blogs_module()`, so nothing touches a post file first) —
+   do too, so nothing touches a post file first) —
    well-formed, unique `dirname`s, a strict `BlogFeedMetadata`, and a
    `home_page_url` without query or fragment whose pathname ends with
    `/<dirname>`
@@ -255,7 +278,12 @@ The pure part, from read posts to outputs, is `create_blog_gen_outputs()`.
 `blog_gen.ts` and everything it links are free of `node:` imports, the
 `process` global, and gro's runtime modules (`src/test/blog_gen.test.ts` walks
 the graph), so the genfile runs on the Node gro and on gro's own runtime, which
-doesn't load `.svelte` modules. The tasks and `blog_helpers.ts` run on Node.
+doesn't load `.svelte` modules. `blog_tasks.ts` and everything it links are free
+of them too but for gro's grant-free `TaskError` and `format_file`
+(`src/test/blog_tasks.test.ts` walks that graph), so the post tasks hold no
+Node-only import, though gro runs a project task on Node for now.
+`init.task.ts` and `blog_init_helpers.ts`, which import the registry by path,
+read the SvelteKit config, and use `node:path`, run on Node.
 
 `parse_blog_post_metadata()` never evaluates or imports a post, and refuses
 what it can't read exactly: the `<script module>` comes before any markup,
@@ -278,12 +306,14 @@ types and data:
 - `blog.ts` - `BlogPostMetadata`, `BlogFeedItem`, `BlogFeedMetadata`, `BlogFeed`,
   and the pure `resolve_blog_feed_item()` / `to_blog_feed_url()`, which derive
   entry and feed URLs from `home_page_url`
-- `blog_config.ts` - `BlogConfig`, `BlogPostScaffoldOptions`, `BlogsModule`, and
+- `blog_config.ts` - `BlogConfig`, `BlogPostScaffoldOptions`, and
   the pure `validate_blog_configs()` / `resolve_blog_config()`
-- `blog_post_dir.ts` - `BlogPostDir`, `BLOG_POST_SLUG_PATTERN`, and the pure
+- `blog_post_dir.ts` - `BlogPostDir`, `BLOG_POST_SLUG_PATTERN`, the pure
   `parse_blog_post_dirname()` / `to_blog_post_dirname()` / `to_blog_route_path()` /
   `to_blog_post_path()` /
-  `resolve_blog_post_dirs()` / `find_blog_post_dir()` / `to_next_blog_post_id()`
+  `resolve_blog_post_dirs()` / `find_blog_post_dir()` / `to_next_blog_post_id()`,
+  and `list_blog_post_dirs()`, a blog's post directories through a handle, which
+  gen and the post tasks share
 - `blog_post_id.ts` - `BlogPostId`, `BLOG_POST_ID_SOURCE`,
   `is_blog_post_id_param()`, and the `blog_post_id_param` matcher, free of
   runtime imports since SvelteKit loads matchers eagerly on the client and
@@ -308,15 +338,21 @@ types and data:
   and `BLOG_POST_REDIRECT_ROUTE_DIRNAME`
 - `blog_post_metadata.ts` - `parse_blog_post_metadata()`, a post's unvalidated
   `post` literal from its `+page.svelte` text
-- `blog_helpers.ts` - the tasks' helpers, on Node: `load_blogs_module()`,
-  `load_fuz_blog_import_path()`, `collect_blog_post_dirs()`,
-  `create_blog_post()`, `update_blog_post()`, `scaffold_blog_post()`,
-  `to_blog_post_slug()`, `to_blog_dir()` (a blog's absolute route directory),
-  `load_blogs_registry()` (the lenient loader, allowing an empty registry), and
-  init's `load_blog_init_state()` /
+- `blog_helpers.ts` - posts through a `project` handle, the core the post tasks
+  and any script share: `create_blog_post()`, `update_blog_post()`,
+  `collect_blog_post_dirs()`, `scaffold_blog_post()`, `to_blog_post_slug()`;
+  a path beneath the handle is confined, so a blog directory linked outside the
+  project is refused, and returned paths are beneath the project's real path
+- `blog_tasks.ts` - `create_blog_post_task()` / `create_update_blog_post_task()`,
+  thin wrappers over those that validate the registry they're handed (an invalid
+  one is a `TaskError`, printed without a stack), run the helper, then
+  `invoke_task('gen')`; `BlogPostTaskArgs`,
+  `UpdateBlogPostTaskArgs`, and their options types
+- `blog_init_helpers.ts` - init's reads and writes through a `project` handle:
+  `load_blogs_registry()` (imports `src/routes/blogs.ts` by path, the lenient
+  loader allowing an empty registry), `load_blog_init_state()` /
   `resolve_params_module_path()` / `to_params_module_create_path()` /
-  `write_blog_init_file()` (formats with
-  `format_file`, never overwrites)
+  `write_blog_init_file()` (formats with `format_file`, never overwrites)
 - `blog_init.ts` - `plan_blog_init()`, the pure planner of `init.task.ts`: project
   state in, the files to create, the existing ones to skip, and the edits to
   suggest out; `parse_blog_init_author()` for npm `author` values
@@ -343,9 +379,11 @@ tasks:
   `gro task node_modules/@fuzdev/fuz_blog/dist/init.task.js`, creates the
   missing wiring for a blog and runs `gro gen`; refuses in fuz_blog itself, without
   `src/routes`, or with a custom `files.routes`
-- `post.task.ts` - `gro task src/lib/post.task.ts "Title"` scaffolds a new post
-  at `<id>-<slug>/`, the slug from the title or `--slug`
-- `update_post.task.ts` - `gro task src/lib/update_post.task.ts <post>` updates `date_modified`
+- `src/routes/post.task.ts` (a project's own, made by `create_blog_post_task`) -
+  `gro task src/routes/post.task.ts "Title"` scaffolds a new post at
+  `<id>-<slug>/`, the slug from the title or `--slug`
+- `src/routes/update_post.task.ts` (made by `create_update_blog_post_task`) -
+  `gro task src/routes/update_post.task.ts <post>` updates `date_modified`
   of the post named by its id, `<id>-<slug>` directory name, or slug (unique
   within the blog; see `find_blog_post_dir()`), failing unless exactly one
   `date_modified` value matches, or when the date is before the post's
@@ -373,7 +411,7 @@ deriving the URLs from `blogs.ts` with `to_blog_feed_url()`.
 Run the task:
 
 ```bash
-gro task src/lib/post.task.ts "My Post Title"
+gro task src/routes/post.task.ts "My Post Title"
 ```
 
 This creates `/src/routes/blog/<next_id>-<slug>/+page.svelte` with scaffolded
@@ -405,9 +443,9 @@ accessible from the context menu for theme customization.
   `files.routes` is unsupported
 - **Partial test coverage** - `src/test/` covers post directory parsing and
   discovery, post metadata parsing, gen, the post-item/URL and blog-config
-  logic, the redirect helper, post creation and updating, the schemas, feed
-  ordering and Atom output, and UTC date formatting; the components and the task
-  wrappers are untested
+  logic, the redirect helper, post creation and updating, the post tasks, the
+  schemas, feed ordering and Atom output, and UTC date formatting; the
+  components and `init.task.ts` itself are untested
 
 ## Project standards
 

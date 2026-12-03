@@ -19,6 +19,7 @@ export const tomes: Array<Tome> = [
 			'blog_post_pathname.ts',
 			'blog_post_redirect.ts',
 			'blog_helpers.ts',
+			'blog_tasks.ts',
 			'feed.ts'
 		],
 		related_declarations: [
@@ -26,7 +27,8 @@ export const tomes: Array<Tome> = [
 			'BlogFeed',
 			'blog_feed_context',
 			'create_blog_gen',
-			'create_blog_post'
+			'create_blog_post',
+			'create_blog_post_task'
 		]
 	},
 	{

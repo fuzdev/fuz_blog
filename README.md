@@ -21,7 +21,7 @@ Then wire up a blog in your SvelteKit project, creating only the files it's miss
 
 ```bash
 gro task node_modules/@fuzdev/fuz_blog/dist/init.task.js
-gro task src/lib/post.task.ts "Hello world"
+gro task src/routes/post.task.ts "Hello world"
 ```
 
 ## Contributing

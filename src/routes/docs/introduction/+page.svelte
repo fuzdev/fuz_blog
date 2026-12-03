@@ -83,7 +83,7 @@ export const blogs: Array<BlogConfig> = [
 			</p>
 			<p>
 				See <DeclarationLink name="BlogConfig" /> for the rest of the options, like customizing what
-				<code>gro task src/lib/post.task.ts</code> scaffolds.
+				<code>gro task src/routes/post.task.ts</code> scaffolds.
 			</p>
 			<p>
 				A genfile gives the registry and a read-only handle on the project to
@@ -279,19 +279,28 @@ ${'<'}script lang="ts">
 		<TomeSection>
 			<TomeSectionHeader text="Create a new post" />
 			<p>
-				Gro runs a project task by its path, so <code>init</code> creates a one-line local task file
-				that re-exports fuz_blog's, and the same for <code>update_post.task.ts</code>:
+				Gro runs a project task by its path, so <code>init</code> creates a local task file that
+				hands the project directory and the registry to
+				<DeclarationLink name="create_blog_post_task" />, and the same for
+				<code>update_post.task.ts</code> with
+				<DeclarationLink name="create_update_blog_post_task" />:
 			</p>
 			<Code
 				lang="ts"
-				content={`// src/lib/post.task.ts
-export * from '@fuzdev/fuz_blog/post.task.ts';`}
+				content={`// src/routes/post.task.ts
+import {fs} from '@fuzdev/gro/fs.ts';
+import {create_blog_post_task} from '@fuzdev/fuz_blog/blog_tasks.ts';
+
+import {blogs} from './blogs.ts';
+
+/** @nodocs */
+export const task = create_blog_post_task({project: fs.project, blogs});`}
 			/>
 			<Code
 				lang="bash"
-				content={`$ gro task src/lib/post.task.ts "Some post title"
-$ gro task src/lib/post.task.ts "Some post title" --slug custom-slug
-$ gro task src/lib/post.task.ts --help`}
+				content={`$ gro task src/routes/post.task.ts "Some post title"
+$ gro task src/routes/post.task.ts "Some post title" --slug custom-slug
+$ gro task src/routes/post.task.ts --help`}
 			/>
 		</TomeSection>
 		<TomeSection>
@@ -301,10 +310,10 @@ $ gro task src/lib/post.task.ts --help`}
 			</p>
 			<Code
 				lang="bash"
-				content={`$ gro task src/lib/update_post.task.ts 1
-$ gro task src/lib/update_post.task.ts 1-hello-world
-$ gro task src/lib/update_post.task.ts hello-world
-$ gro task src/lib/update_post.task.ts --help`}
+				content={`$ gro task src/routes/update_post.task.ts 1
+$ gro task src/routes/update_post.task.ts 1-hello-world
+$ gro task src/routes/update_post.task.ts hello-world
+$ gro task src/routes/update_post.task.ts --help`}
 			/>
 		</TomeSection>
 	</section>

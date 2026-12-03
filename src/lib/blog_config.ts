@@ -32,14 +32,15 @@ export interface BlogConfig {
 	feed: BlogFeedMetadata;
 
 	/**
-	 * Customizes the post file `gro task src/lib/post.task.ts` scaffolds for this blog.
+	 * Customizes the post file `create_blog_post` scaffolds for this blog, and so the post
+	 * task of `create_blog_post_task`.
 	 * Defaults to `scaffold_blog_post`. Its `post` must be a literal (see `parse_blog_post_metadata`).
 	 */
 	scaffold?: (options: BlogPostScaffoldOptions) => string;
 }
 
 /**
- * The options `gro task src/lib/post.task.ts` passes to a `BlogConfig` `scaffold`.
+ * The options `create_blog_post` passes to a `BlogConfig` `scaffold`.
  */
 export interface BlogPostScaffoldOptions {
 	title: string;
@@ -63,13 +64,6 @@ export interface BlogPostScaffoldOptions {
 	fuz_blog_import_path: string;
 }
 
-/**
- * The shape of the consumer's `src/routes/blogs.ts` module.
- */
-export interface BlogsModule {
-	blogs: Array<BlogConfig>;
-}
-
 // the keys of `BlogConfig`, so a misspelled or removed option fails instead of being ignored
 const BLOG_CONFIG_KEYS: ReadonlySet<string> = new Set(
 	Object.keys({ dirname: true, feed: true, scaffold: true } satisfies Record<
@@ -79,8 +73,8 @@ const BLOG_CONFIG_KEYS: ReadonlySet<string> = new Set(
 );
 
 /**
- * Validates the blogs registry, called by `create_blog_gen` and `load_blogs_module`
- * so `gro gen` and the post tasks check it before touching any post file: each config is
+ * Validates the blogs registry, called by `create_blog_gen`, the post tasks of `blog_tasks.ts`,
+ * and `load_blogs_registry`, so `gro gen` and the post tasks check it before touching any post file: each config is
  * an object with only `BlogConfig` keys and a function or omitted `scaffold`, each
  * `dirname` is a well-formed and unique string, each `feed` is a strict `BlogFeedMetadata`
  * (so a leftover `atom`, now derived, fails), and each `home_page_url` has no query

@@ -1,17 +1,16 @@
 import { afterEach, assert, beforeEach, describe, test } from 'vitest';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
+import { fs, type FsDir } from '@fuzdev/gro/fs.ts';
 
 import {
 	collect_blog_post_dirs,
 	create_blog_post,
-	load_blogs_module,
 	to_blog_post_slug,
 	update_blog_post
 } from '#lib/blog_helpers.ts';
-import type { BlogConfig } from '#lib/blog_config.ts';
 import { create_blog_config } from './blog_test_helpers.ts';
 
 const config = create_blog_config();
@@ -20,11 +19,14 @@ const DATE = '2024-07-15T00:00:00.000Z';
 
 let dir: string;
 let blog_dir: string;
+let project: FsDir;
 
 beforeEach(async () => {
 	dir = await mkdtemp(join(tmpdir(), 'fuz_blog_test_'));
-	blog_dir = join(dir, 'src/routes/blog');
-	await mkdir(blog_dir, { recursive: true });
+	await mkdir(join(dir, 'src/routes/blog'), { recursive: true });
+	project = await fs.open_dir(dir);
+	// the handle's real path, which the helpers report
+	blog_dir = join(project.path, 'src/routes/blog');
 });
 
 afterEach(async () => {
@@ -36,35 +38,9 @@ const write_route = async (name: string, content = '<p>post</p>\n'): Promise<voi
 	await writeFile(join(blog_dir, name, '+page.svelte'), content, 'utf8');
 };
 
-describe('load_blogs_module', () => {
-	const write_blogs = (blogs: Array<BlogConfig>): Promise<void> =>
-		writeFile(
-			join(dir, 'src/routes/blogs.ts'),
-			`export const blogs = ${JSON.stringify(blogs)};\n`,
-			'utf8'
-		);
-
-	test('loads a valid registry', async () => {
-		await write_blogs([config]);
-		const { blogs } = await load_blogs_module(dir);
-		assert.equal(blogs[0]!.dirname, 'blog');
-	});
-
-	test('validates the registry before returning it', async () => {
-		await write_blogs([{ ...config, dirname: '../blog' }]);
-		await assert_rejects(() => load_blogs_module(dir), /^invalid blog dirname "\.\.\/blog"/);
-	});
-
-	test('throws on a missing or empty blogs export', async () => {
-		await assert_rejects(() => load_blogs_module(dir), /^expected a blogs registry at /);
-		await write_blogs([]);
-		await assert_rejects(() => load_blogs_module(dir), /to export a non-empty `blogs` array$/);
-	});
-});
-
 describe('collect_blog_post_dirs', () => {
 	test('returns an empty array for a missing blog directory', async () => {
-		assert.deepEqual(await collect_blog_post_dirs(join(dir, 'nope'), 'nope'), []);
+		assert.deepEqual(await collect_blog_post_dirs(project, 'nope'), []);
 	});
 
 	test('finds post directories with gaps, sorted by id, ignoring other routes and files', async () => {
@@ -73,7 +49,7 @@ describe('collect_blog_post_dirs', () => {
 		await write_route('about');
 		await mkdir(join(blog_dir, '[post=blog_post_id]'));
 		await writeFile(join(blog_dir, 'feed.ts'), '', 'utf8');
-		assert.deepEqual(await collect_blog_post_dirs(blog_dir, 'blog'), [
+		assert.deepEqual(await collect_blog_post_dirs(project, 'blog'), [
 			{ blog_post_id: 1, slug: 'one' },
 			{ blog_post_id: 3, slug: 'three' }
 		]);
@@ -82,7 +58,7 @@ describe('collect_blog_post_dirs', () => {
 	test('throws on a post directory without a +page.svelte', async () => {
 		await mkdir(join(blog_dir, '1-one'));
 		await assert_rejects(
-			() => collect_blog_post_dirs(blog_dir, 'blog'),
+			() => collect_blog_post_dirs(project, 'blog'),
 			/blog\/1-one has no \+page\.svelte/
 		);
 	});
@@ -90,9 +66,50 @@ describe('collect_blog_post_dirs', () => {
 	test('throws on a bare id directory', async () => {
 		await write_route('1');
 		await assert_rejects(
-			() => collect_blog_post_dirs(blog_dir, 'blog'),
+			() => collect_blog_post_dirs(project, 'blog'),
 			/invalid post directory name blog\/1 - expected `<id>-<slug>`/
 		);
+	});
+
+	test('ignores a post directory that is a symlink', async () => {
+		await write_route('1-one');
+		await symlink('1-one', join(blog_dir, '2-linked'));
+		assert.deepEqual(await collect_blog_post_dirs(project, 'blog'), [
+			{ blog_post_id: 1, slug: 'one' }
+		]);
+		assert.deepEqual((await readdir(blog_dir)).sort(), ['1-one', '2-linked']);
+	});
+
+	test('follows a blog directory linked inside the project', async () => {
+		await write_route('1-one');
+		await symlink('blog', join(dir, 'src/routes/linked'));
+		assert.deepEqual(await collect_blog_post_dirs(project, 'linked'), [
+			{ blog_post_id: 1, slug: 'one' }
+		]);
+	});
+
+	test('refuses a blog directory linked outside the project', async () => {
+		const outside = await mkdtemp(join(tmpdir(), 'fuz_blog_outside_test_'));
+		try {
+			await mkdir(join(outside, '1-one'));
+			await writeFile(join(outside, '1-one/+page.svelte'), '<p>post</p>\n', 'utf8');
+			await symlink(outside, join(dir, 'src/routes/elsewhere'));
+			await assert_rejects(() => collect_blog_post_dirs(project, 'elsewhere'), /outside/);
+			await assert_rejects(
+				() =>
+					create_blog_post({
+						project,
+						config: create_blog_config('elsewhere'),
+						title: 'Hi',
+						date: DATE,
+						fuz_blog_import_path: '#lib'
+					}),
+				/outside/
+			);
+			assert.deepEqual(await readdir(outside), ['1-one']);
+		} finally {
+			await rm(outside, { recursive: true, force: true });
+		}
 	});
 });
 
@@ -116,7 +133,7 @@ describe('create_blog_post', () => {
 		await write_route('1-one');
 		await write_route('4-four');
 		const created = await create_blog_post({
-			dir,
+			project,
 			config,
 			title: 'Hello World',
 			date: DATE,
@@ -130,9 +147,55 @@ describe('create_blog_post', () => {
 		assert.notInclude(content, 'slug');
 	});
 
+	test('reports the real path of a project opened through a link', async () => {
+		const link = dir + '_link';
+		await symlink(dir, link);
+		try {
+			const created = await create_blog_post({
+				project: await fs.open_dir(link),
+				config,
+				title: 'Hi',
+				date: DATE,
+				fuz_blog_import_path: '#lib'
+			});
+			assert.equal(created.path, join(blog_dir, '1-hi', '+page.svelte'));
+			assert.ok(!created.path.startsWith(link));
+		} finally {
+			await rm(link);
+		}
+	});
+
+	test('refuses a post file that appeared since its id was chosen', async () => {
+		await write_route('1-one');
+		// a post file written between the listing and the write, as by a second run
+		const racing = {
+			path: project.path,
+			exists: (path: string) => project.exists(path),
+			list: (path?: string) => project.list(path),
+			mkdir: async (path: string, options?: { recursive?: boolean }) => {
+				await project.mkdir(path, options);
+				await project.write(path + '/+page.svelte', '<p>theirs</p>\n');
+			},
+			write: (path: string, data: string, options?: { create_new?: boolean }) =>
+				project.write(path, data, options)
+		} as unknown as FsDir;
+		await assert_rejects(
+			() =>
+				create_blog_post({
+					project: racing,
+					config,
+					title: 'Hi',
+					date: DATE,
+					fuz_blog_import_path: '#lib'
+				}),
+			/^src\/routes\/blog\/2-hi\/\+page\.svelte was created since its id was chosen - run the task again$/
+		);
+		assert.equal(await readFile(join(blog_dir, '2-hi/+page.svelte'), 'utf8'), '<p>theirs</p>\n');
+	});
+
 	test('derives the slug from the title when the given slug is empty', async () => {
 		const created = await create_blog_post({
-			dir,
+			project,
 			config,
 			title: 'Hi There',
 			slug: '',
@@ -144,7 +207,7 @@ describe('create_blog_post', () => {
 
 	test('takes a slug override', async () => {
 		const created = await create_blog_post({
-			dir,
+			project,
 			config,
 			title: '!!!',
 			slug: 'bangs',
@@ -156,7 +219,7 @@ describe('create_blog_post', () => {
 
 	test('passes the id and slug to a custom scaffold', async () => {
 		const created = await create_blog_post({
-			dir,
+			project,
 			config,
 			title: 'Hi',
 			date: DATE,
@@ -176,7 +239,14 @@ describe('create_blog_post', () => {
 		] as const) {
 			await assert_rejects(
 				() =>
-					create_blog_post({ dir, config, title, slug, date: DATE, fuz_blog_import_path: '#lib' }),
+					create_blog_post({
+						project,
+						config,
+						title,
+						slug,
+						date: DATE,
+						fuz_blog_import_path: '#lib'
+					}),
 				pattern
 			);
 		}
@@ -190,7 +260,7 @@ describe('update_blog_post', () => {
 
 	test('rewrites date_modified in the post with the id', async () => {
 		await write_route('2-two', post_content(`'2020-01-01T00:00:00.000Z'`));
-		const updated = await update_blog_post({ dir, config, query: '2', date: DATE });
+		const updated = await update_blog_post({ project, config, query: '2', date: DATE });
 		assert.deepEqual(updated, {
 			blog_post_id: 2,
 			path: join(blog_dir, '2-two', '+page.svelte'),
@@ -203,25 +273,25 @@ describe('update_blog_post', () => {
 		await write_route('1-one', post_content(`'2020-01-01T00:00:00.000Z'`));
 		await write_route('2-two', post_content(`'2020-01-01T00:00:00.000Z'`));
 		assert.equal(
-			(await update_blog_post({ dir, config, query: '2-two', date: DATE })).blog_post_id,
+			(await update_blog_post({ project, config, query: '2-two', date: DATE })).blog_post_id,
 			2
 		);
 		assert.equal(
-			(await update_blog_post({ dir, config, query: 'one', date: DATE })).blog_post_id,
+			(await update_blog_post({ project, config, query: 'one', date: DATE })).blog_post_id,
 			1
 		);
 	});
 
 	test('accepts a double-quoted value', async () => {
 		await write_route('1-one', post_content(`"2020-01-01T00:00:00.000Z"`));
-		const updated = await update_blog_post({ dir, config, query: '1', date: DATE });
+		const updated = await update_blog_post({ project, config, query: '1', date: DATE });
 		assert.include(await readFile(updated.path, 'utf8'), `date_modified: '${DATE}',`);
 	});
 
 	test('throws when no post has the id', async () => {
 		await write_route('1-one', post_content(`'x'`));
 		await assert_rejects(
-			() => update_blog_post({ dir, config, query: '2', date: DATE }),
+			() => update_blog_post({ project, config, query: '2', date: DATE }),
 			/^no blog post with id 2$/
 		);
 	});
@@ -232,12 +302,12 @@ describe('update_blog_post', () => {
 			`\t\tdate_modified: '${DATE}',\n\t};\n</script>\n`;
 		await write_route('1-one', content);
 		await assert_rejects(
-			() => update_blog_post({ dir, config, query: '1', date: '2024-07-14T23:59:59.999Z' }),
+			() => update_blog_post({ project, config, query: '1', date: '2024-07-14T23:59:59.999Z' }),
 			/is before the post's date_published "2024-07-15T00:00:00\.000Z"/
 		);
 		assert.equal(await readFile(join(blog_dir, '1-one', '+page.svelte'), 'utf8'), content);
 		// the same instant passes
-		await update_blog_post({ dir, config, query: '1', date: '2024-07-15T00:00:00Z' });
+		await update_blog_post({ project, config, query: '1', date: '2024-07-15T00:00:00Z' });
 	});
 
 	test('throws unless exactly one date_modified matches', async () => {
@@ -248,7 +318,7 @@ describe('update_blog_post', () => {
 			['2', 2]
 		] as const) {
 			await assert_rejects(
-				() => update_blog_post({ dir, config, query, date: DATE }),
+				() => update_blog_post({ project, config, query, date: DATE }),
 				new RegExp(`found ${count}$`)
 			);
 		}

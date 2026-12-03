@@ -7,5 +7,5 @@ import { blogs } from './blogs.ts';
 export const gen = create_blog_gen({
 	project: fs.project.readonly(),
 	blogs,
-	import_path: '#lib'
+	fuz_blog_import_path: '#lib'
 });

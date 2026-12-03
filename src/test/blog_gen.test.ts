@@ -1,10 +1,7 @@
 import { afterEach, assert, beforeEach, describe, test } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import ts from 'typescript';
 import { assert_rejects } from '@fuzdev/fuz_util/testing.ts';
 import { fs, type FsReadDir } from '@fuzdev/gro/fs.ts';
 import type { Gen } from '@fuzdev/gro/gen.ts';
@@ -13,6 +10,7 @@ import { gen_inputs_match } from '@fuzdev/gro/gen_helpers.ts';
 import { create_blog_gen, create_blog_gen_outputs } from '#lib/blog_gen.ts';
 import type { BlogConfig } from '#lib/blog_config.ts';
 import { create_blog_config, create_blog_post_metadata } from './blog_test_helpers.ts';
+import { walk_module_graph } from './module_graph_helpers.ts';
 
 const config = create_blog_config();
 
@@ -93,7 +91,7 @@ describe('create_blog_gen', () => {
 		const outputs = await create_blog_gen({
 			project,
 			blogs: [config],
-			import_path: '#lib'
+			fuz_blog_import_path: '#lib'
 		}).generate({ origin_path: ORIGIN_PATH });
 		assert.include(outputs[1]!.content, "from '#lib/blog.ts'");
 		assert.include(outputs[2]!.content, "from '#lib/blog_post_redirect.ts'");
@@ -206,58 +204,8 @@ describe('create_blog_gen', () => {
 });
 
 describe('module graph', () => {
-	// the specifiers of a module's runtime imports, of any form, with `import type` erased
-	const to_imports = (path: string): Array<string> => {
-		const source = ts.createSourceFile(
-			path,
-			readFileSync(path, 'utf8'),
-			ts.ScriptTarget.Latest,
-			true
-		);
-		const specifiers: Array<string> = [];
-		const visit = (node: ts.Node): void => {
-			if (
-				ts.isImportDeclaration(node) &&
-				node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
-			) {
-				specifiers.push((node.moduleSpecifier as ts.StringLiteral).text);
-			} else if (ts.isExportDeclaration(node) && node.moduleSpecifier && !node.isTypeOnly) {
-				specifiers.push((node.moduleSpecifier as ts.StringLiteral).text);
-			} else if (
-				ts.isCallExpression(node) &&
-				node.expression.kind === ts.SyntaxKind.ImportKeyword
-			) {
-				specifiers.push('import()');
-			} else if (
-				(ts.isIdentifier(node) || ts.isStringLiteralLike(node)) &&
-				node.text === 'process'
-			) {
-				// a property too, like `globalThis.process`
-				specifiers.push(node.text);
-			}
-			ts.forEachChild(node, visit);
-		};
-		visit(source);
-		return specifiers;
-	};
-
 	test('the genfile links only fuz_blog, fuz_util, and fuz_schema', () => {
-		const seen: Set<string> = new Set();
-		const refused: Array<string> = [];
-		const visit = (path: string): void => {
-			if (seen.has(path)) return;
-			seen.add(path);
-			for (const specifier of to_imports(path)) {
-				if (specifier.startsWith('./') || specifier.startsWith('../')) {
-					visit(resolve(dirname(path), specifier));
-				} else if (/^@fuzdev\/fuz_(?:util|schema)\//.test(specifier)) {
-					visit(createRequire(path).resolve(specifier));
-				} else {
-					refused.push(`${path}: ${specifier}`);
-				}
-			}
-		};
-		visit(resolve('src/lib/blog_gen.ts'));
+		const { seen, refused } = walk_module_graph('src/lib/blog_gen.ts');
 		assert.deepEqual(refused, []);
 		assert.ok(seen.has(resolve('src/lib/blog_post_metadata.ts')));
 		assert.ok([...seen].some((path) => path.includes('/fuz_schema/')));
