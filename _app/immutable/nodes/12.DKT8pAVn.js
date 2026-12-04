@@ -1,0 +1,1 @@
+export{t as component}from"../chunks/Ns-_fz14.js";
