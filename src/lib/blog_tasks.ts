@@ -17,7 +17,8 @@ import { FeedDatetime } from './feed.ts';
  * and its blogs registry, so the post tasks reach the filesystem only through the handle
  * a project hands them. Thin wrappers over `create_blog_post` and `update_blog_post`.
  * Imports only gro's `TaskError`, `format_file`, and types, and no node or `process`,
- * so they hold no Node-only import, though gro runs a project task on Node for now.
+ * so they hold no Node-only import: gro runs them boxed when the project's `gro.policy.json`
+ * lists the task (on Node otherwise).
  *
  * @module
  */

@@ -281,7 +281,8 @@ the graph), so the genfile runs on the Node gro and on gro's own runtime, which
 doesn't load `.svelte` modules. `blog_tasks.ts` and everything it links are free
 of them too but for gro's grant-free `TaskError` and `format_file`
 (`src/test/blog_tasks.test.ts` walks that graph), so the post tasks hold no
-Node-only import, though gro runs a project task on Node for now.
+Node-only import: gro runs them boxed when the project's `gro.policy.json`
+lists the task (on Node otherwise).
 `init.task.ts` and `blog_init_helpers.ts`, which import the registry by path,
 read the SvelteKit config, and use `node:path`, run on Node.
 
