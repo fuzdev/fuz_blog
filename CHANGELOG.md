@@ -1,5 +1,11 @@
 # @fuzdev/fuz_blog
 
+## 0.46.0
+
+### Minor Changes
+
+- feat: add `BlogBreadcrumb`, a fuz_ui `Breadcrumb` that shows a post's piece as its id (`1` for `1-my-post`) while the link keeps the post's path. Needs `@fuzdev/fuz_ui` 0.238.0 (peer `>=0.238.0`) ([e174444](https://github.com/fuzdev/fuz_blog/commit/e174444))
+
 ## 0.45.0
 
 ### Minor Changes
