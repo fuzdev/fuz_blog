@@ -188,6 +188,7 @@ src/
 │   ├── blog_tasks.ts       # create_blog_post_task, create_update_blog_post_task
 │   ├── feed.ts             # Feed, FeedItem types, create_atom_feed
 │   ├── util.ts             # format_date helper
+│   ├── BlogBreadcrumb.svelte # Breadcrumb showing a post as its id
 │   ├── BlogPost.svelte     # main post wrapper component
 │   ├── BlogPostList.svelte # prop-driven post listing (takes a `feed`)
 │   ├── BlogPostHeader.svelte
@@ -362,6 +363,10 @@ types and data:
 
 components:
 
+- `BlogBreadcrumb.svelte` - fuz_ui's `Breadcrumb` with a post's piece shown as
+  its id (`1` for `1-my-post`, titled with the post's title) while the link
+  keeps the canonical path; finds posts in `blog_feed_context` by `pathname`
+  and forwards every `Breadcrumb` prop but `piece`
 - `BlogPost.svelte` - main post wrapper (header, `meta`, content, `footer`,
   `comments`); finds its feed item by matching the current route id to an
   item's `pathname`, or takes an explicit `item` to render a post off its own
