@@ -1,0 +1,6 @@
+{
+	"tasks": {
+		"src/routes/post.task.ts": {"invokes": {"gen": {}}},
+		"src/routes/update_post.task.ts": {"invokes": {"gen": {}}}
+	}
+}
