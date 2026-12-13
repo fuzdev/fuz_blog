@@ -11,6 +11,9 @@ It's statically generated, with no database or admin interface.
 
 Docs are at [**blog.fuz.dev**](https://blog.fuz.dev/docs).
 
+fuz_blog is part of the [Fuz stack](https://www.fuz.dev/stack)
+([intro post](https://www.fuz.dev/blog/1-fuz-is-a-free-software-stack-for-human-agency), [@fuzdev](https://github.com/fuzdev)).
+
 [npm](https://www.npmjs.com/package/@fuzdev/fuz_blog):
 
 ```bash
