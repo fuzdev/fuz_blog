@@ -1,0 +1,1 @@
+var e=e=>e?.closest(`dialog, [popover]`)??null,t=(e,t)=>{let n=e.lastElementChild===t?t.previousElementSibling:e.lastElementChild;n?t.nextElementSibling!==n&&n.before(t):t.parentNode!==e&&e.append(t)},n=e=>{let t=document.activeElement?.closest(`:modal`)??e?.closest(`:modal`)??document.querySelector(`:modal`);return!!t&&!(e&&t.contains(e))};export{n,e as r,t};
