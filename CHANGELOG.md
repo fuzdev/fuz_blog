@@ -1,5 +1,17 @@
 # @fuzdev/fuz_blog
 
+## 0.48.0
+
+### Minor Changes
+
+- Update dependencies (BREAKING CHANGES) ([bc4d5a9](https://github.com/fuzdev/fuz_blog/commit/bc4d5a9))
+  
+  Breaking dependency changes:
+  - @fuzdev/fuz_util: 0.87.0 → 0.89.0 (minor)
+  - @fuzdev/fuz_css: 0.85.0 → 0.89.0 (minor)
+  - @fuzdev/gro: 0.242.0 → 0.248.0 (minor)
+  - @fuzdev/fuz_ui: 0.242.0 → 0.246.0 (minor)
+
 ## 0.47.0
 
 ### Minor Changes
