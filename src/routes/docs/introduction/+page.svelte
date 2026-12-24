@@ -38,12 +38,13 @@
 				It creates whatever is missing -- the <code>src/routes/blogs.ts</code> registry, the local
 				gen and task files, <code>src/params.ts</code>, the blog's <code>+layout.svelte</code> and
 				<code>+page.svelte</code>, and a root <code>+layout.svelte</code> linking the feeds -- then
-				runs <code>gro gen</code>. It never overwrites a file: when one exists without what the blog
-				needs, like an existing root layout without the feed links, it prints the code to add.
-				Running it again changes nothing. The feed metadata defaults from
-				<code>package.json</code>'s <code>homepage</code>, <code>name</code>,
-				<code>description</code>, and <code>author</code>, overridden by flags -- pass
-				<code>--url</code> when <code>homepage</code> is a repo page rather than your site:
+				runs <code>gro gen</code>. It never overwrites a file: for an existing registry without the
+				blog, params module without the matcher, or root layout without the feed links, it prints
+				the code to add, and it skips any other existing file without checking it. Running it again
+				changes nothing. The feed metadata defaults from <code>package.json</code>'s
+				<code>homepage</code>, <code>name</code>, <code>description</code>, and <code>author</code>,
+				overridden by flags -- pass <code>--url</code> when <code>homepage</code> is a repo page
+				rather than your site:
 			</p>
 			<Code
 				lang="bash"
@@ -235,7 +236,7 @@ ${'<'}script lang="ts">
 			<TomeSectionHeader text="Publish the feed" />
 			<p>
 				Set each blog's generated <code>feed</code> as the feed context in its own layout, so
-				<code>BlogPostList</code> and <code>BlogPost</code> in that subtree read the right blog:
+				<code>BlogPost</code> and <code>BlogBreadcrumb</code> in that subtree read the right blog:
 			</p>
 			<Code
 				content={`<!-- src/routes/blog/+layout.svelte -->
