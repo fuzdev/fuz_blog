@@ -23,7 +23,7 @@
     "#routes/*": "./src/routes/*"
   },
   "engines": {
-    "node": ">=24.14"
+    "node": ">=26.15"
   },
   "peerDependencies": {
     "@fuzdev/fuz_css": ">=0.89.0",
